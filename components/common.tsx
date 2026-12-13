@@ -1,5 +1,12 @@
 import { useRef, useEffect, type ReactNode } from "react";
-import { X, ArrowUpRight, ArrowDownLeft, Scissors, ClipboardCheck, ShoppingBag } from "lucide-react";
+import {
+  X,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Scissors,
+  ClipboardCheck,
+  ShoppingBag,
+} from "lucide-react";
 import {
   type Entry,
   type Kind,
@@ -14,6 +21,8 @@ import {
   sum,
 } from "../lib/ledger";
 
+import { displayDate } from "../lib/calendar";
+import type { Member } from "../lib/access";
 import { type Page } from "../lib/preferences";
 import { useDisplay } from "./display";
 export type Modal =
@@ -23,6 +32,7 @@ export type Modal =
   | { view: "detail"; entry: Entry }
   | { view: "reset"; demo: boolean };
 export type Context = {
+  user: Member;
   shop: Shop;
   stock: Stock;
   day: string;
@@ -212,7 +222,7 @@ export function Entries({
   );
 }
 export function Details({ entry: e, close }: { entry: Entry; close: () => void }) {
-  const { t, formatDate, formatTime, money, qty, productName, partyName } = useDisplay();
+  const { t, language, formatTime, money, qty, productName, partyName } = useDisplay();
   const process = e.kind === "process";
   return (
     <Dialog title={t("Transaction details")} close={close}>
@@ -220,7 +230,9 @@ export function Details({ entry: e, close }: { entry: Entry; close: () => void }
         <div className="between">
           <Badge kind={e.kind} />
           <small>
-            {formatDate(e.date, true)} · {formatTime(e.time)}
+            {displayDate(e.date, "BS", language, true)} · {formatTime(e.time)}
+            <br />
+            {displayDate(e.date, "AD", language, true)} · NPT
           </small>
         </div>
         <h3>{partyName(e)}</h3>

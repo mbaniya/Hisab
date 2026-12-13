@@ -77,7 +77,7 @@ export const qty = (g: number) =>
   (g / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 }) + " kg";
 export const money = (p: number) =>
   "Rs " +
-  (p / 100).toLocaleString("en-US", {
+  (p / 100).toLocaleString("en-IN", {
     minimumFractionDigits: p % 100 ? 2 : 0,
     maximumFractionDigits: 2,
   });
@@ -149,7 +149,13 @@ function find<T extends { id: string }>(items: T[], id: string) {
 
 // Validate the whole batch against the same pre-transaction balances.
 // No mutation is committed until all lines and the mass balance agree.
-export function post(shop: Shop, order: Order, at = stamp(), key: string = crypto.randomUUID()): Entry {
+export function post(
+  shop: Shop,
+  order: Order,
+  at = stamp(),
+  key: string = crypto.randomUUID(),
+  stock = balances(shop.entries),
+): Entry {
   const { kind, items } = order;
   requireThat(Object.hasOwn(kinds, kind), "Unknown transaction.");
   requireThat(
@@ -173,12 +179,15 @@ export function post(shop: Shop, order: Order, at = stamp(), key: string = crypt
       "Choose a supplier or customer.",
     );
   }
-  const stock = balances(shop.entries);
+
   const source = find(shop.products, items[0].id);
   const lines: Line[] = items.map((item, i) => {
     const p = find(shop.products, item.id);
     if (process && i > 0)
-      requireThat(targets(source.group).includes(p.group), "Choose a valid output for this product.");
+      requireThat(
+        targets(source.group).includes(p.group),
+        "Choose a valid output for this product.",
+      );
     const existing = stock[p.id] ?? empty;
     const weight = number(item.g, count ? 0 : 1, 10000000);
     const units = number(item.n, 0, 1000000);

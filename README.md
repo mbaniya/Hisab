@@ -2,22 +2,45 @@
 
 Cross-platform business and financial management system
 
-A single-shop prototype for purchasing, processing and selling chicken and goat meat. All starter transactions, prices and contacts are fictional. Prices are in Nepalese rupees per kilogram. The business day follows Kathmandu time.
+Hisab is a bilingual prototype for one meat shop in Nepal. The catalog, contacts and 30 days of sample activity are fictional. Use the demo for evaluation only. It records amounts in paisa, weights in grams and the business day in Nepal time.
 
-## Run in VS Code
+## Run the standalone version in VS Code
 
-1. Install Node.js 24 LTS with npm. Extract the complete folder including the hidden `.openai` directory.
-2. Choose **File > Open Folder** in VS Code and select the folder containing `package.json`. Open **Terminal > New Terminal**. On Windows, Command Prompt also works.
-3. Run these commands in order. The build produces the local database configuration used by the next command.
+Install Node.js 24 LTS with npm. In VS Code open the folder containing `package.json`. Open a new terminal and run the following commands from that folder.
 
 ```sh
-npm run install:ci
-npm run build
-npm run db:init
-npm run dev
+npm ci
+npm run local
 ```
 
-Open the local address printed in the terminal. Use `npm run dev` on subsequent visits. Stop with Ctrl+C. To run the compiled version locally use `npm run build` followed by `npm start`. The starter uses React, TypeScript, Vinext, Vite, Cloudflare Workers and D1. Local development uses SQLite through Wrangler. No hosting credentials are needed. Local data under `.wrangler/state` is independent of the private website.
+Open [Hisab on this computer](http://127.0.0.1:4317). On the first visit, create the Super Admin username and password. There is no preset password. Keep your passphrase safe as this build has no email recovery. To stop, press Ctrl+C. Next time run `npm run local` to rebuild the interface and reopen the same database. No hosted account, API key or card is needed for the standalone version.
+
+Local mode serves only the loopback address. Do not expose this development server to a network. Its database lives in `.hisab/shop.sqlite` under the project and does not sync with GitHub, the hosted site, other computers or Google Drive. Stop the process before making a local copy of the whole `.hisab` directory. Protect that copy like the shop database.
+
+## Phase 1
+
+1. Open **Settings** to set the shop name, address, phone and PAN/VAT. Switch language, date display and individual menu pages independently.
+2. Open **Users & access** as Super Admin. Choose **Add user** and select Admin or Staff. Each staff module supports no access, view or view and edit. Reports are read-only. The Admin role has all ordinary shop operations. Only Super Admin can manage team access, edit the shop profile, download the full shop JSON and reset shop data.
+3. Use **Preview** on a user row to inspect the permitted view. The server blocks saves in preview. Exit to return to the team list. **Activity log** shows the latest 80 recorded changes. Disabling a user stops subsequent authorized requests and retains historical entries.
+4. In the standalone version give the staff member their temporary password securely. It expires in 24 hours and must be changed at first sign-in. Test with a separate browser profile. Local access uses salted scrypt password verification, login throttling, a server-side 15-minute idle limit and an eight-hour absolute session limit. Changing credentials or permissions invalidates existing sessions. Settings also lets a signed-in user change their password.
+5. In **Reports**, choose Daily or either of the two BS fiscal years. Years run from Shrawan 1 through the last day of Ashadh. Opening stock is calculated from prior movements. The opening balance is never posted as another purchase. Monthly totals follow BS even in AD display mode. Transaction details show both dates and Nepal time.
+6. To exercise a sale-only role, enable **Sales** with edit access and leave all other modules off. That account receives current quantities and sales prices needed for checkout, with purchase history and supplier rates excluded. Catalog access includes both supplier and customer prices. Report access includes financial and stock totals but does not by itself disclose individual bills.
+
+### Hosted and standalone identities
+
+The private hosted build uses the platform sign-in. The first visit during owner-only access binds the sole owner to Super Admin. Keep the site owner-only during initialization. Additional accounts require both site access and a one-time, 24-hour membership code. A code cannot invite someone to the site. There is no second hosted password prompt. The standalone build instead uses local credentials. No account details, invitation codes, cookies, shop database or live deployment ID are included in the GitHub source.
+
+## Development
+
+```sh
+npm run check
+npm test
+npm run local:verify
+```
+
+The tests exercise both identity paths and the shop API using throwaway SQLite databases, including a restart, stale writes, password changes, protected actions, role preview, migration safety and BS year boundaries. The last command builds the standalone client and checks its assets through the local handler without starting a listener.
+
+The separate hosted build uses Vinext, React, TypeScript, Cloudflare Workers and D1. The hosted checkout runs `npm run build` and `npm run db:init` for its local D1 simulation. The hosted routes require trusted platform identity headers. For ordinary VS Code use choose `npm run local`. Do not point plain web traffic at the hosted Worker or trust client-supplied identity headers. SQL migrations in `drizzle/` run automatically on standalone startup. Append migrations and keep earlier files unchanged.
 
 ## Language, date and page settings
 
@@ -25,7 +48,7 @@ Open **Settings** from the sidebar or the gear on mobile. Choose English or рдир
 
 Switch any of the eight pages on or off. The first visible page becomes the default. Settings remains accessible even when all pages are hidden. Use **Show all** to restore them. These are navigation preferences. They do not grant or deny permissions or remove transactions.
 
-Settings save independently in the display_preferences table for the signed-in owner. The local preview uses a separate local profile. After upgrading an older development folder, run the build and database setup commands again to add the preferences table. The BS month table runs through 2090 BS. Refresh the table before that time. Outside its range, the app uses AD.
+Settings save in display_preferences for each member. New profiles default to BS. Existing display choices survive upgrades. The BS month table runs through 2090 BS. Refresh the table before that time. The picker has an AD fallback. Fiscal reports require complete years in the BS table.
 
 ## Try the shop
 
@@ -34,7 +57,7 @@ Settings save independently in the display_preferences table for the signed-in o
 - **Suppliers** and **Customers** set each contact's rates. A blank rate uses the product default. You can type a different price for an individual transaction. Previous entries retain their original rates.
 - **Processing** turns live chicken into prepared meat and cuts, prepared meat into cuts, or live goats into goat meat. Enter mutually exclusive output weights. If you cut up a chicken after recording it as prepared, use prepared chicken as the input for that second batch. Unsold prepared meat stays in stock.
 - **Inventory > Reconcile** records the counted quantity and weight with a reason. It posts only the difference from expected stock. **Reports** shows the daily calculation and exports CSV. Click a transaction for details.
-- **Settings > Shop data** offers a JSON export and two confirmed resets. Each reset replaces the entire shop, including any changes you made to contacts or products. Both restore the fictional catalog. **Start with zero stock** leaves the transaction ledger empty. **Restore sample data** rebuilds the last 30 days. The JSON export is available for inspection and development. The prototype has no import screen.
+- **Settings > Shop data** offers a JSON export and two confirmed resets. Each reset replaces the transaction ledger, products and contacts. It preserves the shop profile, members, activity log and preferences. Both restore the fictional catalog. **Start with zero stock** leaves the transaction ledger empty. **Restore sample data** rebuilds the last 30 days. The JSON export is available for inspection and development. The prototype has no import screen.
 
 ## Check the sample workflow
 
@@ -61,7 +84,11 @@ Expected totals are Rs 13,800 in purchases and Rs 4,595 in sales. Wholesale cont
 | `lib/sample.ts` | Fictional catalog and activity generated through the same posting rules |
 | `lib/store.ts` | Revision checks and atomic D1 batches |
 | `drizzle/0000_ledger.sql` | Database schema |
-| `app/api/shop/route.ts` | Read and save operations |
+| `lib/api.ts`, `lib/access.ts` | Server permissions, response filtering and shop actions |
+| `lib/identity.ts`, `lib/members.ts` | Hosted identity binding and team management |
+| `standalone/` | Local browser bundle, HTTP server, SQLite and password authentication |
+| `lib/calendar.ts`, `lib/reports.ts` | Calendar conversion, daily reconciliation and BS reporting |
+| `drizzle/0002_access.sql` | Team, profile and activity tables |
 | `app/page.tsx` and `components/` | Navigation, dashboard, reports, editors and transaction forms |
 | `app/globals.css` | Responsive layout and theme |
 | `tests/ledger.test.mjs` | Reproducible workflow and failure tests |
@@ -74,9 +101,9 @@ Every save checks the revision shown to the operator. An outdated form must be r
 
 ### Prototype boundaries
 
-The hosted site uses owner-only platform access. The application models one shared shop and relies on that boundary. Keep the local server on loopback. Add server-side user authorization and separate shop ownership before sharing with staff or exposing a deployment to the public. The source download does not contain credentials, hosted data or a remote deployment identity.
+This release is for evaluating a single fictional shop. The hosted version remains private. The standalone server has no public hosting, managed device enrollment, built-in MFA or automatic backups. Use only fictional information. Before operational use, review security, add recovery and test realistic traffic and failure conditions.
 
-The prototype reads the complete transaction history. For a large shop, add indexed movement rows, paginated history and opening-balance snapshots before scaling. Sales are gross transaction values. The prototype has no credit ledger, payment collection, margin calculation, returns or automated backup service. Use fictional data for evaluation.
+The prototype reads the full ledger into the service. Access filtering happens on the server. Current and previous fiscal-year summaries use the retained ledger. No automatic deletion or archiving occurs. For high volumes, add indexed movement rows, paginated history and opening snapshots. Sales are gross transaction values. Customer credit, payments, payroll, financial closing, printed bills and OCR are later phases.
 
 The Inter font is bundled under the SIL Open Font License in `public/Inter-OFL.txt`. The Vite hosting plugin license is in `scripts/vite/`.
 

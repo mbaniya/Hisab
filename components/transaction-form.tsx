@@ -1,3 +1,4 @@
+import { canWrite } from "../lib/access";
 import { useDisplay } from "./display";
 import { useState } from "react";
 import { ShoppingCart, ShoppingBag, Scissors, ClipboardCheck, Plus, X } from "lucide-react";
@@ -58,7 +59,11 @@ export function TransactionForm(props: EditorProps & { kind: Kind; product?: str
   const before = stock[rows[0].id] ?? empty;
   const productsMade = shop.products.filter((p) => main && targets(main.group).includes(p.group));
   const price = (r: Row) =>
-    r.rate !== null ? scale(r.rate, 100) : r.id && trade ? priceFor(find(r.id)!, partner, channel) : 0;
+    r.rate !== null
+      ? scale(r.rate, 100)
+      : r.id && trade
+        ? priceFor(find(r.id)!, partner, channel)
+        : 0;
   const items: Item[] = rows.map((r) => ({
     id: r.id,
     g: scale(r.weight, 1000),
@@ -106,7 +111,11 @@ export function TransactionForm(props: EditorProps & { kind: Kind; product?: str
             <select required value={r.id} onChange={(e) => selectProduct(i, e.target.value)}>
               <option value="">{t("Select product")}</option>
               {candidates.map((v) => (
-                <option key={v.id} value={v.id} disabled={rows.some((x, j) => j !== i && v.id === x.id)}>
+                <option
+                  key={v.id}
+                  value={v.id}
+                  disabled={rows.some((x, j) => j !== i && v.id === x.id)}
+                >
                   {productName(v)}
                 </option>
               ))}
@@ -212,7 +221,7 @@ export function TransactionForm(props: EditorProps & { kind: Kind; product?: str
           e.preventDefault();
           const a = { kind, items, note, contact: party };
           try {
-            post(shop, a);
+            post(shop, a, undefined, undefined, stock);
             setProblem("");
             save(a);
           } catch (err) {
@@ -223,17 +232,21 @@ export function TransactionForm(props: EditorProps & { kind: Kind; product?: str
       >
         <div className="dialog-body stack">
           <div className="tabs">
-            {tabs.map((tab) => (
-              <button
-                type="button"
-                key={tab.kind}
-                className={kind === tab.kind || (tab.kind === "retail" && isSale(kind)) ? "active" : ""}
-                onClick={() => change(tab.kind)}
-              >
-                <tab.icon />
-                {t(tab.label)}
-              </button>
-            ))}
+            {tabs
+              .filter((tab) => canWrite(props.user, tab.kind))
+              .map((tab) => (
+                <button
+                  type="button"
+                  key={tab.kind}
+                  className={
+                    kind === tab.kind || (tab.kind === "retail" && isSale(kind)) ? "active" : ""
+                  }
+                  onClick={() => change(tab.kind)}
+                >
+                  <tab.icon />
+                  {t(tab.label)}
+                </button>
+              ))}
           </div>
           {trade && (
             <div className="fields">
@@ -293,12 +306,17 @@ export function TransactionForm(props: EditorProps & { kind: Kind; product?: str
           {line(rows[0], 0)}
           {process && <h3>{t("Products made")}</h3>}
           {rows.slice(1).map((r, i) => line(r, i + 1))}
-          {!counting && rows.length < (process ? productsMade.length + 1 : shop.products.length) && (
-            <button type="button" className="link add" onClick={() => setRows([...rows, blank()])}>
-              <Plus />
-              {t(process ? "Add output" : "Add product")}
-            </button>
-          )}
+          {!counting &&
+            rows.length < (process ? productsMade.length + 1 : shop.products.length) && (
+              <button
+                type="button"
+                className="link add"
+                onClick={() => setRows([...rows, blank()])}
+              >
+                <Plus />
+                {t(process ? "Add output" : "Add product")}
+              </button>
+            )}
           <label>
             {t(counting ? "Reason" : "Note (optional)")}
             <input

@@ -1,7 +1,16 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Plus, Store, Settings, Menu, X, CheckCircle2, ClipboardCheck } from "lucide-react";
-import { type Shop, type Group, type Action, balances, dateInNepal, kinds } from "../lib/ledger";
+import {
+  ShieldCheck,
+  Plus,
+  Store,
+  Settings,
+  Menu,
+  X,
+  CheckCircle2,
+  ClipboardCheck,
+} from "lucide-react";
+import { type Group, type Action, balances, dateInNepal, kinds } from "../lib/ledger";
 import { type Modal, type Context, Details, Dialog, Actions } from "../components/common";
 import { Dashboard } from "../components/dashboard";
 import { TransactionForm } from "../components/transaction-form";
@@ -10,6 +19,11 @@ import { Inventory, History, Report } from "../components/operations";
 
 import { DisplayProvider, useDisplay, type PreferenceControls } from "../components/display";
 import { SettingsPage, navIcons } from "../components/settings";
+import { previewId, endpointUrl } from "../lib/client";
+import { AccountGate, useAccount } from "../components/account";
+import { TeamPage } from "../components/team";
+import { canWrite, type View } from "../lib/access";
+import { fiscalLabel, fiscalYear } from "../lib/calendar";
 import { DayPicker } from "../components/calendar";
 import { pages, landing, pageFromHash, type Page } from "../lib/preferences";
 const buttons = [
@@ -23,14 +37,30 @@ const buttons = [
   "Add customer",
 ];
 export default function Hisab() {
-  return <DisplayProvider>{(controls) => <ShopApp controls={controls} />}</DisplayProvider>;
+  return (
+    <AccountGate>
+      <Workspace />
+    </AccountGate>
+  );
+}
+function Workspace() {
+  const { user } = useAccount();
+  return (
+    <DisplayProvider rights={user.rights}>
+      {(controls) => <ShopApp controls={controls} />}
+    </DisplayProvider>
+  );
 }
 
 function ShopApp({ controls }: { controls: PreferenceControls }) {
-  const { preferences, visible, t, message } = useDisplay();
+  const { preferences: chosen, visible, t, message, numeric } = useDisplay();
+  const { user, profile } = useAccount();
+  const preferences = { ...chosen, hidden: pages.filter((p) => !visible(p)) };
+  const owner = user.role === "owner";
+  const [period, setPeriod] = useState(0);
   const home = landing(preferences);
   const [hash, setHash] = useState("");
-  const page = pageFromHash(hash, preferences);
+  const page = owner && hash === "#users" ? "Users" : pageFromHash(hash, preferences);
   const workspace = pages.slice(0, 5).find(visible);
   const manage = pages.slice(5).find(visible);
   useEffect(() => {
@@ -45,7 +75,7 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  const [shop, setShop] = useState<Shop>();
+  const [shop, setShop] = useState<View>();
   const [loadError, setLoadError] = useState(false);
 
   const [drawer, toggle] = useState(false);
@@ -54,7 +84,9 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
   const [today, updateDay] = useState(dateInNepal);
   // "All dates" is only a valid selection on a history screen.
   const day =
-    selected === "" && page !== "Transactions" && page !== "Processing" ? today : (selected ?? today);
+    selected === "" && page !== "Transactions" && page !== "Processing"
+      ? today
+      : (selected ?? today);
   const [dialog, show] = useState<Modal | null>(null);
   const [busy, wait] = useState(false);
   const [error, setError] = useState("");
@@ -63,9 +95,10 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
 
   async function refresh() {
     try {
-      const r = await fetch("/api/shop", { cache: "no-store" });
+      const r = await fetch(endpointUrl("shop"), { cache: "no-store" });
+      if (r.status === 401) window.dispatchEvent(new Event("hisab-expired"));
       if (!r.ok) throw new Error();
-      const data: Shop = await r.json();
+      const data: View = await r.json();
       setShop((prev) => (prev && prev.rev >= data.rev ? prev : data));
       setLoadError(false);
     } catch {
@@ -92,17 +125,19 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
     const id = setTimeout(() => notify(""), 3000);
     return () => clearTimeout(id);
   }, [toast]);
-  function go(p: Page, g?: Group) {
+  function go(p: Page | "Users", g?: Group) {
     setGroup(g);
-    if (p !== "Settings" && !visible(p)) p = home;
+    if (p !== "Settings" && p !== "Users" && !visible(p)) p = home;
     const target = "#" + p.toLowerCase();
     if (location.hash !== target) window.history.pushState(null, "", target);
     setHash(target);
     toggle(false);
-    if (selected === "" && !["Transactions", "Processing", "Settings"].includes(p)) setSelected(null);
+    if (selected === "" && !["Transactions", "Processing", "Settings"].includes(p))
+      setSelected(null);
     window.scrollTo(0, 0);
   }
   function open(v: Modal) {
+    if (v.view !== "detail" && !canWrite(user, v.view === "order" ? v.kind : v.view)) return;
     setError("");
     show(v);
     toggle(false);
@@ -132,23 +167,29 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
   const ctx: Context = {
     shop,
     day,
-    stock: balances(shop.entries),
+    user,
+    stock: shop.onHand ?? balances(shop.entries),
     setDay: (d) => setSelected(d === today ? null : d),
     go,
     open,
   };
   async function save(action: Action) {
     if (saving.current || !shop) return;
+    if (previewId()) {
+      setError("Preview only. Changes aren’t saved.");
+      return;
+    }
     saving.current = true;
     wait(true);
     setError("");
     try {
-      const response = await fetch("/api/shop", {
+      const response = await fetch(endpointUrl("shop"), {
         method: "POST",
         headers: { "content-type": "application/json", "x-hisab": "1" },
         body: JSON.stringify({ rev: shop.rev, action }),
       });
-      const result = (await response.json()) as Shop & { error?: string };
+      if (response.status === 401) window.dispatchEvent(new Event("hisab-expired"));
+      const result = (await response.json()) as View & { error?: string };
       if (!response.ok) {
         setError(result.error || "Unable to save. Check the details.");
         return;
@@ -181,18 +222,38 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
   const inventory = page === "Inventory",
     processing = page === "Processing",
     history = page === "Transactions";
-  const hasDay = page === "Overview" || history || processing || page === "Reports";
-  const action = page === "Settings" ? "" : buttons[pages.indexOf(page)];
+  const hasDay = page === "Overview" || history || processing || (page === "Reports" && !period);
+  const firstKind = inventory
+    ? "count"
+    : processing
+      ? "process"
+      : user.rights.sales === 2
+        ? "retail"
+        : user.rights.purchases === 2
+          ? "purchase"
+          : "process";
+  const writable =
+    page === "Products" || page === "Suppliers" || page === "Customers"
+      ? user.rights.catalog === 2
+      : history
+        ? user.rights.sales === 2 || user.rights.purchases === 2
+        : canWrite(user, firstKind);
+  const action =
+    !writable || page === "Users" || page === "Settings" ? "" : buttons[pages.indexOf(page)];
   function primary() {
     if (page === "Products") open({ view: "product" });
     else if (page === "Suppliers" || page === "Customers")
       open({ view: "contact", supplier: page === "Suppliers" });
-    else open({ view: "order", kind: inventory ? "count" : processing ? "process" : "retail" });
+    else open({ view: "order", kind: firstKind });
   }
   return (
     <div className="app">
       {drawer && (
-        <button className="shade" onClick={() => toggle(false)} aria-label={t("Dismiss navigation")} />
+        <button
+          className="shade"
+          onClick={() => toggle(false)}
+          aria-label={t("Dismiss navigation")}
+        />
       )}
       <aside className={drawer ? "shown" : ""}>
         <div className="brand-row">
@@ -225,6 +286,15 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
             );
           })}
           <div className="nav-settings">
+            {owner && (
+              <button
+                aria-current={page === "Users" ? "page" : undefined}
+                onClick={() => go("Users")}
+              >
+                <ShieldCheck />
+                {t("Users & access")}
+              </button>
+            )}
             <button
               aria-current={page === "Settings" ? "page" : undefined}
               onClick={() => go("Settings")}
@@ -245,7 +315,7 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
               <Store />
             </span>
             <div className="grow">
-              <b>{t(shop.demo ? "Demo shop" : "My shop")}</b>
+              <b>{profile.name === "Demo shop" && !shop.demo ? t("My shop") : t(profile.name)}</b>
               <small>{t(shop.demo ? "Sample data" : "Kathmandu · NPR")}</small>
             </div>
             <Settings />
@@ -254,20 +324,48 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
       </aside>
       <main>
         <div className="mobile-bar">
-          <button className="icon-button" aria-label={t("Open navigation")} onClick={() => toggle(true)}>
+          <button
+            className="icon-button"
+            aria-label={t("Open navigation")}
+            onClick={() => toggle(true)}
+          >
             <Menu />
           </button>
           <button className="brand" onClick={() => go(home)}>
             <img src="/favicon.svg" width="30" height="30" alt="" />
             {t("Hisab")}
           </button>
-          <button className="icon-button" onClick={() => go("Settings")} aria-label={t("Shop settings")}>
+          <button
+            className="icon-button"
+            onClick={() => go("Settings")}
+            aria-label={t("Shop settings")}
+          >
             <Settings />
           </button>
         </div>
         <div className="content">
+          {previewId() && (
+            <div className="preview-bar between wrap" role="status">
+              <div>
+                <b>
+                  {t("Viewing as")} {user.name}
+                </b>
+                <small>{t("Preview only. Changes aren’t saved.")}</small>
+              </div>
+              <button className="btn" onClick={() => location.assign("/#users")}>
+                {t("Exit preview")}
+              </button>
+            </div>
+          )}
           <header>
-            <h1>{t(page)}</h1>
+            <div className="heading-block">
+              <h1>{t(page === "Users" ? "Users & access" : page)}</h1>
+              {page === "Overview" && (
+                <small>
+                  {t(profile.name)} · {t("FY")} {numeric(fiscalLabel(fiscalYear(day)))}
+                </small>
+              )}
+            </div>
             <div className="controls">
               {hasDay && <DayPicker day={day} setDay={ctx.setDay} all={history || processing} />}
               {action && (
@@ -294,7 +392,9 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
               </button>
             </div>
           )}
-          {page === "Settings" ? (
+          {page === "Users" ? (
+            <TeamPage />
+          ) : page === "Settings" ? (
             <SettingsPage ctx={ctx} controls={controls} />
           ) : page === "Overview" ? (
             <Dashboard ctx={ctx} />
@@ -303,7 +403,7 @@ function ShopApp({ controls }: { controls: PreferenceControls }) {
           ) : history || processing ? (
             <History ctx={ctx} processing={processing} key={page} />
           ) : page === "Reports" ? (
-            <Report ctx={ctx} />
+            <Report ctx={ctx} period={period} setPeriod={setPeriod} />
           ) : (
             <Catalog
               ctx={ctx}

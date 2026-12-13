@@ -43,3 +43,15 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Standalone shop, exports and local settings
+/.hisab/
+/standalone-build/
+*.sqlite*
+*.db
+*.db-*
+*.bak
+*.key
+*.zip
+hisab-shop*.json
+Hisab-*.csv

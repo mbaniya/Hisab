@@ -49,6 +49,7 @@ export function Catalog({
   supplier: boolean;
 }) {
   const { t, money, productName, numeric, np } = useDisplay();
+  const edit = ctx.user.rights.catalog === 2;
   const [search, set] = useState("");
   const match = (p: Product | Contact) =>
     (p.name + " " + productName(p)).toLowerCase().includes(search.trim().toLowerCase());
@@ -62,7 +63,11 @@ export function Catalog({
           value={search}
           set={set}
           placeholder={t(
-            products ? "Search products" : supplier ? "Search suppliers" : "Search customers",
+            products || !edit
+              ? "Search products"
+              : supplier
+                ? "Search suppliers"
+                : "Search customers",
           )}
         />
         <small>
@@ -84,7 +89,7 @@ export function Catalog({
             </thead>
             <tbody>
               {items.map((p) => (
-                <tr key={p.id} onClick={() => ctx.open({ view: "product", p })}>
+                <tr key={p.id} onClick={edit ? () => ctx.open({ view: "product", p }) : undefined}>
                   <td>
                     <div className="row strong">
                       <StockArt group={p.group} />
@@ -96,9 +101,11 @@ export function Catalog({
                     <td key={k}>{money(p.rates[k])}</td>
                   ))}
                   <td className="right">
-                    <button className="icon-button" aria-label={t("Edit") + " " + productName(p)}>
-                      <Pencil />
-                    </button>
+                    {edit && (
+                      <button className="icon-button" aria-label={t("Edit") + " " + productName(p)}>
+                        <Pencil />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -113,6 +120,7 @@ export function Catalog({
             return (
               <button
                 className="person"
+                disabled={!edit}
                 key={c.id}
                 onClick={() => ctx.open({ view: "contact", c, supplier })}
               >
@@ -129,8 +137,12 @@ export function Catalog({
                       : t("Uses product prices")}
                   </small>
                 </span>
-                <span className="link">{t("Edit prices")}</span>
-                <Pencil size={16} />
+                {edit && (
+                  <>
+                    <span className="link">{t("Edit prices")}</span>
+                    <Pencil size={16} />
+                  </>
+                )}
               </button>
             );
           })}
@@ -142,7 +154,13 @@ export function Catalog({
 }
 
 const rupees = (v: number | undefined) => (v === undefined ? "" : v / 100);
-const fields = { type: "number", step: ".01", min: ".01", max: 100000, inputMode: "decimal" as const };
+const fields = {
+  type: "number",
+  step: ".01",
+  min: ".01",
+  max: 100000,
+  inputMode: "decimal" as const,
+};
 
 export function ProductForm(props: EditorProps & { p?: Product }) {
   const { t } = useDisplay();
@@ -192,7 +210,11 @@ export function ProductForm(props: EditorProps & { p?: Product }) {
           <div className="fields">
             <label>
               {t("Category")}
-              <select disabled={fixed} value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+              <select
+                disabled={fixed}
+                value={group}
+                onChange={(e) => setGroup(e.target.value as Group)}
+              >
                 {Object.entries(groups).map(([g, label]) => (
                   <option key={g} value={g}>
                     {t(label)}
@@ -212,7 +234,9 @@ export function ProductForm(props: EditorProps & { p?: Product }) {
               )}
             </label>
           </div>
-          {fixed && <small>{t("Category and unit are fixed once a product has transactions.")}</small>}
+          {fixed && (
+            <small>{t("Category and unit are fixed once a product has transactions.")}</small>
+          )}
           <h3>{t("Default prices per kg (Rs)")}</h3>
           <div className="fields">
             {channels.map((k) => (

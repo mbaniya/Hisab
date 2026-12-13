@@ -1,5 +1,10 @@
 import { useDisplay } from "./display";
-import { useState } from "react";
+import { request } from "./account";
+import { areaFor } from "../lib/access";
+import { dateInNepal } from "../lib/ledger";
+import { fiscalLabel, fiscalYear, monthNames, displayDate } from "../lib/calendar";
+import type { DailyReport, FiscalReport } from "../lib/reports";
+import { useState, useEffect } from "react";
 import { ClipboardCheck, Scissors, Download } from "lucide-react";
 import {
   type Group,
@@ -7,8 +12,6 @@ import {
   type Shop,
   kinds,
   groups,
-  reconcile,
-  summary,
   sum,
   empty,
   targets,
@@ -54,7 +57,7 @@ export function History({ ctx, processing = false }: { ctx: Context; processing?
                 return (
                   <button
                     key={p.id}
-                    disabled={!b.g}
+                    disabled={!b.g || ctx.user.rights.inventory !== 2}
                     onClick={() => open({ view: "order", kind: "process", product: p.id })}
                   >
                     <StockArt group={p.group} />
@@ -93,11 +96,13 @@ export function History({ ctx, processing = false }: { ctx: Context; processing?
               }}
             >
               <option value="">{t("All types")}</option>
-              {Object.entries(kinds).map(([k, name]) => (
-                <option value={k} key={k}>
-                  {t(name)}
-                </option>
-              ))}
+              {Object.entries(kinds)
+                .filter(([k]) => ctx.user.rights[areaFor(k as Kind)])
+                .map(([k, name]) => (
+                  <option value={k} key={k}>
+                    {t(name)}
+                  </option>
+                ))}
             </select>
           )}
         </div>
@@ -154,7 +159,7 @@ export function Inventory({ ctx, group }: { ctx: Context; group?: Group }) {
               <th>{t("Category")}</th>
               <th>{t("On hand")}</th>
               <th>{t("Status")}</th>
-              <th className="right">{t("Stock count")}</th>
+              {ctx.user.rights.inventory === 2 && <th className="right">{t("Stock count")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -174,20 +179,24 @@ export function Inventory({ ctx, group }: { ctx: Context; group?: Group }) {
                   </td>
                   <td>
                     <span
-                      className={"badge " + (!b.g ? "neutral" : b.g <= p.minimum ? "warning" : "retail")}
+                      className={
+                        "badge " + (!b.g ? "neutral" : b.g <= p.minimum ? "warning" : "retail")
+                      }
                     >
                       {t(!b.g ? "Out of stock" : b.g <= p.minimum ? "Low stock" : "In stock")}
                     </span>
                   </td>
-                  <td className="right">
-                    <button
-                      className="link"
-                      onClick={() => open({ view: "order", kind: "count", product: p.id })}
-                    >
-                      <ClipboardCheck />
-                      {t("Reconcile")}
-                    </button>
-                  </td>
+                  {ctx.user.rights.inventory === 2 && (
+                    <td className="right">
+                      <button
+                        className="link"
+                        onClick={() => open({ view: "order", kind: "count", product: p.id })}
+                      >
+                        <ClipboardCheck />
+                        {t("Reconcile")}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -210,16 +219,141 @@ function download(name: string, data: string, type: string) {
 export function exportShop(shop: Shop) {
   download("hisab-shop.json", JSON.stringify(shop, null, 2), "application/json");
 }
-export function Report({ ctx }: { ctx: Context }) {
-  const { t, money, qty, productName, formatDate, numeric, language, calendar } = useDisplay();
-  const { shop, day } = ctx;
-  const daily = summary(shop.entries, day);
-  const bank = daily.today;
-  const loss = sum(bank, (e) => e.loss);
-  const rows = reconcile(shop, day).map((row, i) => ({ ...row, name: productName(shop.products[i]) }));
-  const headings = ["Product", "Opening", "Received", "Processing ±", "Sold", "Count ±", "Closing"].map(
-    t,
+export function Report({
+  ctx,
+  period,
+  setPeriod,
+}: {
+  ctx: Context;
+  period: number;
+  setPeriod: (n: number) => void;
+}) {
+  const { t, numeric } = useDisplay();
+  const current = fiscalYear(dateInNepal());
+  const key = period ? "reports?year=" + period : "reports?day=" + ctx.day;
+  return (
+    <>
+      <div className="tabs report-tabs">
+        {[0, current, current - 1].map((y) => (
+          <button
+            key={y}
+            className={period === y ? "active" : ""}
+            aria-pressed={period === y}
+            onClick={() => setPeriod(y)}
+          >
+            {y ? t("FY") + " " + numeric(fiscalLabel(y)) : t("Daily")}
+          </button>
+        ))}
+      </div>
+      <ReportData key={key + ":" + ctx.shop.rev} path={key} />
+    </>
   );
+}
+function ReportData({ path }: { path: string }) {
+  const { t } = useDisplay();
+  const [result, set] = useState<DailyReport | FiscalReport>();
+  const [error, fail] = useState(false);
+  async function load() {
+    fail(false);
+    try {
+      set(await request<DailyReport | FiscalReport>(path));
+    } catch {
+      fail(true);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, [path]);
+  if (error)
+    return (
+      <button className="btn" onClick={load}>
+        {t("Retry")}
+      </button>
+    );
+  if (!result) return <p>{t("Loading…")}</p>;
+  return "monthly" in result ? <Fiscal data={result} /> : <Daily daily={result} />;
+}
+function Fiscal({ data: d }: { data: FiscalReport }) {
+  const { t, numeric, language, money, qty } = useDisplay();
+  const today = dateInNepal();
+  const end = d.last > today ? today : d.last;
+  return (
+    <>
+      <section className="panel">
+        <div className="section-head">
+          <h2>
+            {t("Fiscal year")} {numeric(fiscalLabel(d.year))}
+          </h2>
+          <small>
+            {displayDate(d.first, "BS", language, true)} – {displayDate(end, "BS", language, true)}
+          </small>
+        </div>
+        <div className="numbers">
+          {(
+            [
+              ["Retail", d.retail],
+              ["Wholesale", d.wholesale],
+              ["Total sales", d.sales],
+              ["Purchases", d.purchases],
+            ] as const
+          ).map(([label, v]) => (
+            <div key={label}>
+              <small>{t(label)}</small>
+              <h2>{money(v)}</h2>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="panel">
+        <div className="section-head between wrap">
+          <h2>{t("Monthly totals")}</h2>
+          <small>
+            {t("Opening")} {qty(d.opening)} · {t("Closing")} {qty(d.closing)}
+          </small>
+        </div>
+        <div className="table-wrap">
+          <table className="report">
+            <thead>
+              <tr>
+                {["Month", "Sales bills", "Retail", "Wholesale", "Total sales", "Purchases"].map(
+                  (k) => (
+                    <th key={k}>{t(k)}</th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {d.monthly.map((m) => (
+                <tr key={m.month}>
+                  <td className="strong">
+                    {monthNames.BS[language][m.month - 1]} {numeric(m.year)}
+                  </td>
+                  <td>{numeric(m.bills)}</td>
+                  {[m.retail, m.wholesale, m.sales, m.purchase].map((v, i) => (
+                    <td key={i}>{v ? money(v) : "—"}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+function Daily({ daily }: { daily: DailyReport }) {
+  const { t, money, qty, productName, formatDate, numeric, language, calendar } = useDisplay();
+  const { day, loss } = daily;
+  const rows = daily.rows.map((row) => ({ ...row, name: productName(row) }));
+  const headings = [
+    "Product",
+    "Opening",
+    "Received",
+    "Processing ±",
+    "Sold",
+    "Count ±",
+    "Closing",
+  ].map(t);
   const total = headings.slice(1).map((_, i) => sum(rows, (v) => v.data[i]));
   function csv() {
     const data = [
@@ -237,7 +371,9 @@ export function Report({ ctx }: { ctx: Context }) {
       [],
       [t("Unit counts")],
       headings,
-      ...rows.filter((r) => r.unit !== "kg").map((r) => [r.name + " (" + t(r.unit) + ")", ...r.counts]),
+      ...rows
+        .filter((r) => r.unit !== "kg")
+        .map((r) => [r.name + " (" + t(r.unit) + ")", ...r.counts]),
     ];
     download(
       "Hisab-" + (calendar === "BS" ? formatDate(day, true).replaceAll(" ", "-") : day) + ".csv",
@@ -337,7 +473,7 @@ export function Report({ ctx }: { ctx: Context }) {
             {t("Processing loss")} · <b>{qty(loss)}</b>
           </span>
           <span>
-            {t("Physical checks")} · <b>{numeric(bank.filter((e) => e.kind === "count").length)}</b>
+            {t("Physical checks")} · <b>{numeric(daily.checks)}</b>
           </span>
         </div>
       </section>

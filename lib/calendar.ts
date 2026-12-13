@@ -16,7 +16,9 @@ export const monthNames = {
     ),
   },
   BS: {
-    en: "Baisakh Jestha Asar Shrawan Bhadra Ashwin Kartik Mangsir Poush Magh Falgun Chaitra".split(" "),
+    en: "Baisakh Jestha Asar Shrawan Bhadra Ashwin Kartik Mangsir Poush Magh Falgun Chaitra".split(
+      " ",
+    ),
     ne: "वैशाख जेठ असार साउन भदौ असोज कात्तिक मंसिर पुस माघ फागुन चैत".split(" "),
   },
 };
@@ -73,4 +75,19 @@ export function displayDate(iso: string, calendar: Calendar, lang: Language, ful
   const name = (full ? monthNames : short)[actual][lang][month - 1];
   const era = lang === "ne" ? (actual === "BS" ? "वि.सं." : "ई.सं.") : actual;
   return digits(`${day} ${name}${full ? " " + year + " " + era : ""}`, lang);
+}
+
+// Reporting is always based on Nepal civil days. Display switches never move
+// an entry across the Shrawan boundary.
+export function fiscalYear(iso: string) {
+  const bs = splitDay(iso, "BS");
+  return bs.year - (bs.month < 4 ? 1 : 0);
+}
+export function fiscalLabel(year: number) {
+  return year + "/" + String((year + 1) % 100).padStart(2, "0");
+}
+export function fiscalDates(year: number) {
+  const first = isoDay({ year, month: 4, day: 1 }, "BS");
+  const last = isoDay({ year: year + 1, month: 3, day: daysInMonth(year + 1, 3, "BS") }, "BS");
+  return { first, last };
 }

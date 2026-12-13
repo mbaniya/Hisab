@@ -13,7 +13,7 @@ export type Page = Tab | "Settings";
 export type Language = "en" | "ne";
 export type Calendar = "AD" | "BS";
 export type Preferences = { language: Language; calendar: Calendar; hidden: Tab[] };
-export const defaults: Preferences = { language: "en", calendar: "AD", hidden: [] };
+export const defaults: Preferences = { language: "en", calendar: "BS", hidden: [] };
 
 export function validPreferences(p: unknown): p is Preferences {
   if (!p || typeof p !== "object") return false;

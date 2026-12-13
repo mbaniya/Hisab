@@ -23,6 +23,8 @@ import { displayDate } from "../lib/calendar";
 import { dateInNepal } from "../lib/ledger";
 import { type Context } from "./common";
 import { useDisplay, type PreferenceControls } from "./display";
+import { ShopProfile } from "./account";
+import { allowedPage } from "../lib/access";
 import { exportShop } from "./operations";
 
 export const navIcons = [
@@ -55,6 +57,7 @@ export function SettingsPage({ ctx, controls }: { ctx: Context; controls: Prefer
           </button>
         </div>
       ) : null}
+      <ShopProfile />
       <div className="preference-grid">
         <section className="panel preference-card">
           <h2>
@@ -95,7 +98,9 @@ export function SettingsPage({ ctx, controls }: { ctx: Context; controls: Prefer
                 <b>
                   {k} <span>{t(k === "AD" ? "Gregorian" : "Bikram Sambat")}</span>
                 </b>
-                <small>{displayDate(today, k, language, true).split(" ").slice(0, 3).join(" ")}</small>
+                <small>
+                  {displayDate(today, k, language, true).split(" ").slice(0, 3).join(" ")}
+                </small>
               </button>
             ))}
           </div>
@@ -122,6 +127,7 @@ export function SettingsPage({ ctx, controls }: { ctx: Context; controls: Prefer
         </div>
         <div className="page-switches">
           {pages.map((label, i) => {
+            if (!allowedPage(ctx.user.rights, label)) return null;
             const Icon = navIcons[i];
             return (
               <button
@@ -148,39 +154,41 @@ export function SettingsPage({ ctx, controls }: { ctx: Context; controls: Prefer
               : "Changes save automatically",
         )}
       </div>
-      <details className="panel data-settings">
-        <summary className="section-head between">
-          <h2>
-            <Database />
-            {t("Shop data")}
-          </h2>
-          <ChevronDown />
-        </summary>
-        <div className="stack">
-          <p className="hint">
-            {t("Prices are in Nepalese rupees per kg. Each day starts at midnight in Kathmandu.")}{" "}
-            {t(
-              shop.demo
-                ? "The initial transactions, suppliers and customers are fictional."
-                : "The product list and contacts start with fictional examples.",
-            )}
-          </p>
-          <div className="row wrap">
-            <button className="btn" onClick={() => exportShop(shop)}>
-              <Download />
-              {t("Download shop data (JSON)")}
-            </button>
-            <button className="btn" onClick={() => open({ view: "reset", demo: true })}>
-              <RotateCcw />
-              {t("Restore sample data")}
-            </button>
-            <button className="btn" onClick={() => open({ view: "reset", demo: false })}>
-              <PackageOpen />
-              {t("Start with zero stock")}
-            </button>
+      {ctx.user.role === "owner" && (
+        <details className="panel data-settings">
+          <summary className="section-head between">
+            <h2>
+              <Database />
+              {t("Shop data")}
+            </h2>
+            <ChevronDown />
+          </summary>
+          <div className="stack">
+            <p className="hint">
+              {t("Prices are in Nepalese rupees per kg. Each day starts at midnight in Kathmandu.")}{" "}
+              {t(
+                shop.demo
+                  ? "The initial transactions, suppliers and customers are fictional."
+                  : "The product list and contacts start with fictional examples.",
+              )}
+            </p>
+            <div className="row wrap">
+              <button className="btn" onClick={() => exportShop(shop)}>
+                <Download />
+                {t("Download shop data (JSON)")}
+              </button>
+              <button className="btn" onClick={() => open({ view: "reset", demo: true })}>
+                <RotateCcw />
+                {t("Restore sample data")}
+              </button>
+              <button className="btn" onClick={() => open({ view: "reset", demo: false })}>
+                <PackageOpen />
+                {t("Start with zero stock")}
+              </button>
+            </div>
           </div>
-        </div>
-      </details>
+        </details>
+      )}
     </>
   );
 }
